@@ -1,82 +1,74 @@
-package com.example.mod;
-
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.block.Blocks;
+package com.example.autolever;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.item.Items;
+import net.minecraft.block.Blocks;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.text.Text;
 
-public class AutoWaterClear implements ClientModInitializer {
-    private static final MinecraftClient mc = MinecraftClient.getInstance();
-    private static final int RANGE = 4; // Zasięg szukania wody w kratkach
+public class AutoLeverMobile {
+    public static boolean enabled = false;
+    public static int delayTicks = 2; // Szybkość działania (mniej = szybciej)
+    private static int tickCounter = 0;
 
-    @Override
-    public void onInitializeClient() {
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (mc.player == null || mc.world == null) return;
+    // Główna pętla ticków wywoływana co klatkę gry
+    public static void onClientTick(MinecraftClient client) {
+        if (client.player == null || client.world == null) return;
 
-            // 1. Szukanie płynącej lub stojącej wody w zasięgu
-            BlockPos playerPos = mc.player.getBlockPos();
-            BlockPos targetWater = null;
+        tickCounter++;
+        if (tickCounter < delayTicks) return;
+        tickCounter = 0;
 
-            for (int x = -RANGE; x <= RANGE; x++) {
-                for (int y = -RANGE; y <= RANGE; y++) {
-                    for (int z = -RANGE; z <= RANGE; z++) {
-                        BlockPos pos = playerPos.add(x, y, z);
-                        if (mc.world.getBlockState(pos).isOf(Blocks.WATER)) {
-                            targetWater = pos;
-                            break;
-                        }
-                    }
-                    if (targetWater != null) break;
+        if (!enabled) return;
+
+        BlockPos playerPos = client.player.getBlockPos();
+
+        // Sprawdzamy bezpośrednie otoczenie gracza (1x1: lewo, prawo, przód, tył, pod spodem)
+        BlockPos[] surroundingPositions = {
+            playerPos.west(),  // lewo
+            playerPos.east(),  // prawo
+            playerPos.north(), // przód
+            playerPos.south(), // tył
+            playerPos.down()   // pod stopami
+        };
+
+        for (BlockPos targetPos : surroundingPositions) {
+            // 1. Jeśli pole jest puste -> weź dźwignię z hotbara i postaw
+            if (client.world.getBlockState(targetPos).isAir()) {
+                int leverSlot = findItemInHotbar(client);
+                if (leverSlot != -1) {
+                    client.player.getInventory().selectedSlot = leverSlot;
+                    placeBlock(client, targetPos);
                 }
-                if (targetWater != null) break;
-            }
-
-            if (targetWater == null) return;
-
-            // 2. Szukanie pajęczyny lub jakiegokolwiek bloku w hotbarze
-            int slot = findItemInHotbar();
-            if (slot == -1) return;
-
-            // 3. Zmiana slotu i interakcja z blokiem wody
-            int previousSlot = mc.player.getInventory().selectedSlot;
-            mc.player.getInventory().selectedSlot = slot;
-
-            if (mc.interactionManager != null) {
-                // Stawianie bloku bezpośrednio na pozycji wody
-                BlockHitResult hitResult = new BlockHitResult(
-                        Vec3d.ofCenter(targetWater),
-                        Direction.UP,
-                        targetWater,
-                        false
-                );
-                
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hitResult);
-                mc.player.swingHand(Hand.MAIN_HAND);
-            }
-
-            // Przywrócenie poprzedniego slotu
-            mc.player.getInventory().selectedSlot = previousSlot;
-        });
-    }
-
-    private int findItemInHotbar() {
-        // Priorytet 1: Pajęczyna (Cobweb)
-        for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).isOf(Items.COBWEB)) {
-                return i;
+            } 
+            // 2. Jeśli dźwignia stoi -> kliknij ją (włącz/wyłącz)
+            else if (client.world.getBlockState(targetPos).isOf(Blocks.LEVER)) {
+                interactBlock(client, targetPos);
             }
         }
-        // Priorytet 2: Jakikolwiek stawialny blok (np. dirt, stone)
+    }
+
+    private static void placeBlock(MinecraftClient client, BlockPos pos) {
+        BlockHitResult hitResult = new BlockHitResult(
+            client.player.getPos(), Direction.UP, pos, false
+        );
+        client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hitResult);
+    }
+
+    private static void interactBlock(MinecraftClient client, BlockPos pos) {
+        BlockHitResult hitResult = new BlockHitResult(
+            client.player.getPos(), Direction.UP, pos, false
+        );
+        client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, hitResult);
+    }
+
+    private static int findItemInHotbar(MinecraftClient client) {
         for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).getItem() instanceof net.minecraft.item.BlockItem) {
+            if (client.player.getInventory().getStack(i).isOf(Items.LEVER)) {
                 return i;
             }
         }
